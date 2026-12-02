@@ -767,6 +767,8 @@ def _print(item: RodsItem, json: bool = False):
 
 
 def _print_batch(items: set[RodsItem], json: bool = False):
+    if not items:
+        return
     if json:
         lines = [item.to_json(indent=None, sort_keys=True) for item in items]
     else:
