@@ -25,7 +25,6 @@
 # them)."
 
 import logging
-import os
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path, PurePath
@@ -94,9 +93,20 @@ structlog.configure(
 )
 
 
-TEST_INI = os.path.join(os.path.dirname(__file__), "testdb.ini")
 INI_SECTION_LOCAL = "docker"
 INI_SECTION_GITHUB = "github"
+
+
+@pytest.fixture(scope="session")
+def test_root_dir() -> Path:
+    """Return the path of the root directory of all tests."""
+    return Path(__file__).parent
+
+
+@pytest.fixture(scope="session")
+def test_database_config(test_root_dir) -> Path:
+    """Return the path of the test database config file."""
+    return test_root_dir / "testdb.ini"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -119,12 +129,12 @@ def sql_test_utilities():
 
 
 @pytest.fixture(scope="function")
-def mlwh_session() -> Generator[Session, Any, None]:
+def mlwh_session(test_database_config) -> Generator[Session, Any, None]:
     """Create an empty ML warehouse database fixture."""
 
     section = INI_SECTION_GITHUB if is_running_in_github_ci() else INI_SECTION_LOCAL
 
-    dbconfig = IniData(db.Config).from_file(TEST_INI, section)
+    dbconfig = IniData(db.Config).from_file(test_database_config, section)
     engine = create_engine(dbconfig.url, echo=False)
 
     if database_exists(engine.url):
