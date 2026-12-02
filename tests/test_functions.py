@@ -16,10 +16,8 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 from pathlib import Path
-from unittest.mock import patch
 
-from pytest import mark as m
-from pytest import MonkeyPatch
+from pytest import MonkeyPatch, mark as m
 
 from npg_irods.functions import make_path_filter
 

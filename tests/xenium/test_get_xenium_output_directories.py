@@ -15,11 +15,11 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
+
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-from pytest import LogCaptureFixture, CaptureFixture
+from pytest import LogCaptureFixture, CaptureFixture, raises
 from pytest import mark as m
 
 from npg_irods.cli import get_xenium_output_directories
@@ -69,7 +69,7 @@ class TestGetXeniumOutputDirectoriesScript:
 
         # Act
         with caplog.at_level("DEBUG"):
-            with pytest.raises(SystemExit) as system_exit:
+            with raises(SystemExit) as system_exit:
                 self._main([root])
 
         # Assert

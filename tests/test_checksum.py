@@ -20,8 +20,7 @@
 from pathlib import Path, PosixPath
 from unittest.mock import patch, MagicMock
 
-import pytest
-from pytest import mark as m
+from pytest import mark as m, raises
 from pytest import LogCaptureFixture
 
 from npg_irods.checksum import checksum_directory
@@ -62,7 +61,7 @@ class TestChecksumScript:
 
         # Act
         with caplog.at_level("DEBUG"):
-            with pytest.raises(SystemExit) as system_exit:
+            with raises(SystemExit) as system_exit:
                 self._main(["--directory", directory, "--md5sums-path", md5sums_path])
 
         # Assert

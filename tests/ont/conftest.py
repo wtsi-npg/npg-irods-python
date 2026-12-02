@@ -16,7 +16,6 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-# @author Keith James <kdj@sanger.ac.uk>
 
 from pathlib import PurePath
 from typing import Any, Generator
@@ -50,9 +49,14 @@ def ont_tag_identifier(tag_index: int) -> str:
     return f"NB{tag_index:02d}"
 
 
-def initialize_mlwh_ont_synthetic(session: Session, ont_barcodes):
+def initialize_mlwh_ont_synthetic(
+    session: Session, ont_barcodes: list[str], *, mixed_studies: bool = False
+):
     """Insert ML warehouse test data for all synthetic simple and multiplexed
     ONT experiments.
+
+    Standard multiplexed runs use Study Y. With mixed_studies enabled,
+    multiplexed_experiment_001 slot 1 uses Study Z for barcodes NB07 to NB12.
 
     Even-numbered experiments were done EARLY. Odd-numbered experiments were done LATE
     if they were on an even instrument position, or LATEST if they were on an odd
@@ -105,21 +109,21 @@ def initialize_mlwh_ont_synthetic(session: Session, ont_barcodes):
             **default_timestamps,
         )
 
-    def make_simple_flowcell(ex, sl, n):
+    def make_simple_flowcell(_expt_num: int, _slot: int, _sample_idx: int):
         """Make a non-multiplexed flowcell given an experiment number, instrument slot
         and sample index."""
         # All the even experiments have the early datetime
         # All the odd experiments have the late datetime
-        when = EARLY if ex % 2 == 0 else LATE
+        when = EARLY if _expt_num % 2 == 0 else LATE
 
         return OseqFlowcell(
-            sample=samples[n],
+            sample=samples[sample_idx],
             study=study_y,
             instrument_name=instrument_name,
-            instrument_slot=sl,
-            experiment_name=f"simple_experiment_{ex:0>3}",
-            id_lims=f"Example LIMS ID {n}",
-            id_flowcell_lims=f"flowcell{sl + 10:0>3}",
+            instrument_slot=_slot,
+            experiment_name=f"simple_experiment_{_expt_num:0>3}",
+            id_lims=f"Example LIMS ID {_sample_idx}",
+            id_flowcell_lims=f"flowcell{_slot + 10:0>3}",
             last_updated=when,
             recorded_at=when,
         )
@@ -136,48 +140,58 @@ def initialize_mlwh_ont_synthetic(session: Session, ont_barcodes):
             flowcells.append(make_simple_flowcell(expt, slot, sample_idx))
         sample_idx += 1
 
-    def make_mplex_flowcell(ex_name, ex_n, fc_start, sl, tid, bc, n):
-        """Make a multiplexed flowcell given an experiment name, experiment number,
-        flowcell start idx, instrument slot, tag identifier, barcode and sample index.
-        """
+    def make_mplex_flowcell(
+        _expt_name: str,
+        _expt_num: int,
+        _slot: int,
+        _tag_id: str,
+        _tag_seq: str,
+        _fc_start: int,
+        _sample_idx: int,
+        _study: Study,
+    ):
+        """Make a multiplexed flowcell row for a barcode, sample and study."""
         when = EARLY  # All the even experiments have the early datetime
-        if ex_n % 2 == 1:
+        if _expt_num % 2 == 1:
             when = LATE  # All the odd experiments have the late datetime
-            if sl % 2 == 1:
+            if _slot % 2 == 1:
                 when = LATEST  # Or latest if they have an odd instrument position
 
         return OseqFlowcell(
-            sample=samples[n],
-            study=study_z,
+            sample=samples[_sample_idx],
+            study=_study,
             instrument_name=instrument_name,
-            instrument_slot=sl,
-            experiment_name=f"{ex_name}_{ex_n:0>3}",
-            id_lims=f"Example LIMS ID {n}",
-            id_flowcell_lims=f"flowcell{sl + fc_start:0>3}",
+            instrument_slot=_slot,
+            experiment_name=f"{_expt_name}_{_expt_num:0>3}",
+            id_lims=f"Example LIMS ID {sample_idx}",
+            id_flowcell_lims=f"flowcell{_slot + _fc_start:0>3}",
             tag_set_id_lims="Example LIMS tag set ID",
             tag_set_name="EXP-NBD104",
-            tag_sequence=bc,
-            tag_identifier=tid,
+            tag_sequence=_tag_seq,
+            tag_identifier=_tag_id,
             last_updated=when,
             recorded_at=when,
         )
 
     for expt in range(1, NUM_MULTIPLEXED_EXPTS + 1):
         for slot in range(1, NUM_INSTRUMENT_SLOTS + 1):
+            mixed_run = mixed_studies and expt == 1 and slot == 1
             for barcode_idx, barcode in enumerate(ont_barcodes):
                 # The tag_id format and tag_set_name  are taken from the Guppy barcode
                 # arrangement file barcode_arrs_nb12.toml distributed with Guppy and
                 # MinKNOW.
                 tag_id = ont_tag_identifier(barcode_idx + 1)
+                study = study_z if mixed_run and barcode_idx >= 6 else study_y
                 flowcells.append(
                     make_mplex_flowcell(
                         "multiplexed_experiment",
                         expt,
-                        100,
                         slot,
                         tag_id,
                         barcode,
+                        100,
                         barcode_idx,
+                        study,
                     )
                 )
 
@@ -192,20 +206,22 @@ def initialize_mlwh_ont_synthetic(session: Session, ont_barcodes):
                         make_mplex_flowcell(
                             "old_rebasecalled_multiplexed_experiment",
                             expt,
-                            200,
                             slot,
                             tag_id,
                             barcode,
+                            200,
                             barcode_idx,
+                            study_z,
                         ),
                         make_mplex_flowcell(
                             "rebasecalled_multiplexed_experiment",
                             expt,
-                            300,
                             slot,
                             tag_id,
                             barcode,
+                            300,
                             barcode_idx,
+                            study_z,
                         ),
                     ]
                 )
@@ -238,9 +254,19 @@ def ont_smallset_barcodes(ont_barcodes) -> list[str]:
 
 
 @pytest.fixture(scope="function")
-def ont_synthetic_mlwh(mlwh_session, ont_barcodes) -> Generator[Session, Any, None]:
-    """An ML warehouse database fixture populated with ONT-related records."""
-    initialize_mlwh_ont_synthetic(mlwh_session, ont_barcodes)
+def ont_multi_study_run() -> bool:
+    """Use a single study for standard multiplexed runs by default."""
+    return False
+
+
+@pytest.fixture(scope="function")
+def ont_synthetic_mlwh(
+    mlwh_session, ont_barcodes, ont_multi_study_run: bool
+) -> Generator[Session, Any, None]:
+    """Populate the ML warehouse with synthetic ONT records."""
+    initialize_mlwh_ont_synthetic(
+        mlwh_session, ont_barcodes, mixed_studies=ont_multi_study_run
+    )
     yield mlwh_session
 
 
@@ -379,7 +405,7 @@ def ont_simple_experiment_001_slot_1(tmp_irods_collection_path):
 
 @pytest.fixture(scope="function")
 def ont_multiplexed_experiment_001_slot_1(tmp_irods_collection_path):
-    """A reduced fixture containing only multiplexed_experiment_001 slot 1."""
+    """Upload multiplexed_experiment_001 slot 1 for either study assignment."""
     expt_root = tmp_irods_collection_path / "synthetic"
     root_coll = Collection(expt_root)
     expt_name = "multiplexed_experiment_001"

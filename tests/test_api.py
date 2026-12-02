@@ -15,14 +15,12 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-# @author Keith James <kdj@sanger.ac.uk>
 
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-import pytest
 from partisan.irods import AVU, DataObject, Replica
-from pytest import mark as m
+from pytest import mark as m, raises
 
 from helpers import tests_have_admin
 from npg_irods.exception import ChecksumError
@@ -120,7 +118,7 @@ class TestChecksumPredicates:
     def test_has_complete_checksums_error(self):
         obj = DataObject("/dummy/path.txt")
         with patch.object(obj, "replicas", return_value=[]):
-            with pytest.raises(ValueError):
+            with raises(ValueError):
                 has_complete_checksums(obj)
 
     @m.context(
@@ -286,7 +284,7 @@ class TestEnsureChecksumMetadata:
             Replica("dummy_resource", "dummy_location", 1, checksum=None),
         ]
         with patch.object(obj, "replicas", return_value=replicas):
-            with pytest.raises(
+            with raises(
                 ChecksumError, match="not all of its valid replicas have a checksum"
             ):
                 ensure_matching_checksum_metadata(obj)
@@ -304,9 +302,7 @@ class TestEnsureChecksumMetadata:
             Replica("dummy_resource", "dummy_location", 1, checksum="invalid_checksum"),
         ]
         with patch.object(obj, "replicas", return_value=replicas):
-            with pytest.raises(
-                ChecksumError, match="checksums do not match each other"
-            ):
+            with raises(ChecksumError, match="checksums do not match each other"):
                 ensure_matching_checksum_metadata(obj)
 
     @m.context(

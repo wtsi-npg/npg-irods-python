@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import PurePath
 
 from partisan.irods import AC, AVU, Collection, DataObject, Permission, format_timestamp
-from pytest import mark as m, raises
+from pytest import mark as m, param, raises
 
 from helpers import (
     EARLY,
@@ -44,6 +44,7 @@ from npg_irods.ont import (
     apply_metadata,
     barcode_collections,
     ensure_secondary_metadata_updated,
+    find_flowcells_by_component,
     is_minknow_report,
     requires_managed_access,
 )
@@ -194,11 +195,18 @@ class TestONTMetadataCreation(object):
         "the experiment is multiplexed"
     )
     @m.it("Adds sample and study metadata to barcode<0n> sub-collections")
+    @m.parametrize(
+        "ont_multi_study_run,expected_study_ids",
+        [
+            param(False, ("2000",) * 12, id="single-study"),
+            param(True, ("2000",) * 6 + ("3000",) * 6, id="mixed-study"),
+        ],
+    )
     def test_add_new_plex_sample_metadata(
         self,
         ont_multiplexed_experiment_001_slot_1,
         ont_synthetic_mlwh,
-        ont_barcodes,
+        expected_study_ids,
     ):
         zone = "testZone"
         expt = "multiplexed_experiment_001"
@@ -208,14 +216,22 @@ class TestONTMetadataCreation(object):
             / expt
             / "20190904_1514_GA10000_flowcell101_cf751ba1"
         )
-        num_barcodes = len(ont_barcodes)
-
         c = Component(experiment_name=expt, instrument_slot=slot)
+        flowcells = find_flowcells_by_component(ont_synthetic_mlwh, c)
+        assert len(flowcells) == len(expected_study_ids)
+        assert {
+            fc.tag_identifier: (fc.sample.id_sample_lims, fc.study.id_study_lims)
+            for fc in flowcells
+        } == {
+            ont_tag_identifier(i): (f"id_sample_lims{i}", study_id)
+            for i, study_id in enumerate(expected_study_ids, start=1)
+        }
 
         assert annotate_results_collection(path, c, mlwh_session=ont_synthetic_mlwh)
 
+        study_names = {"2000": "Study Y", "3000": "Study Z"}
         for subcoll in ["fast5_fail", "fast5_pass", "fastq_fail", "fastq_pass"]:
-            for tag_index in range(1, num_barcodes + 1):
+            for tag_index, study_id in enumerate(expected_study_ids, start=1):
                 tag_id = ont_tag_identifier(tag_index)
                 bc_coll = Collection(path / subcoll / ont.barcode_name_from_id(tag_id))
 
@@ -232,14 +248,14 @@ class TestONTMetadataCreation(object):
                         TrackedSample.UUID,
                         f"62429892-0ab6-11ee-b5ba-fa163eac3{tag_index:0>3}",
                     ),
-                    AVU(TrackedStudy.ID, "3000"),
-                    AVU(TrackedStudy.NAME, "Study Z"),
+                    AVU(TrackedStudy.ID, study_id),
+                    AVU(TrackedStudy.NAME, study_names[study_id]),
                 ]:
                     assert avu in bc_coll.metadata(), f"{avu} is in {bc_coll} metadata"
 
                 expected_acl = [
                     AC("irods", Permission.OWN, zone=zone),
-                    AC("ss_3000", Permission.READ, zone=zone),
+                    AC(f"ss_{study_id}", Permission.READ, zone=zone),
                 ]
 
                 assert bc_coll.acl() == expected_acl
@@ -601,7 +617,7 @@ class TestONTPermissionsUpdate:
         assert not requires_managed_access(obj)
 
     @tests_have_admin
-    @m.context("When ONT permissions are updated and " "the experiment is multiplexed")
+    @m.context("When ONT permissions are updated and the experiment is multiplexed")
     @m.it("Makes report files publicly readable")
     def test_public_read_reports(
         self, ont_multiplexed_experiment_001_slot_1, ont_synthetic_mlwh
@@ -634,7 +650,7 @@ class TestONTPermissionsUpdate:
         "the experiment is single-sample, and "
         "permissions are absent"
     )
-    @m.it("Add study-specific permissions")
+    @m.it("Adds study-specific permissions")
     def test_updates_absent_study_permissions(
         self, ont_simple_experiment_001_slot_1, ont_synthetic_mlwh
     ):
@@ -828,7 +844,7 @@ class TestONTPermissionsUpdate:
 
 class TestBarcodeRelatedFunctions(object):
     @m.context(
-        "When rebasecalled ONT runs are plexed and "
+        "When re-basecalled ONT runs are multiplexed and "
         "barcodes lie arbitrary levels down in the output folder"
     )
     @m.it("Finds the correct number of barcode collections")
@@ -854,7 +870,7 @@ class TestBarcodeRelatedFunctions(object):
         assert len(bcolls) == num_expected_bcolls
 
     @m.context(
-        "When rebasecalled ONT runs are plexed and "
+        "When re-basecalled ONT runs are multiplexed and "
         "the barcode folder is duplicated under a barcode collection"
     )
     @m.it("Raises an exception for duplicated barcode folders")
@@ -874,7 +890,7 @@ class TestBarcodeRelatedFunctions(object):
             barcode_collections(Collection(path), *tag_identifiers)
 
     @m.context(
-        "When rebasecalled ONT runs are plexed and "
+        "When re-basecalled ONT runs are multiplexed and "
         "some barcode folders are missing, although they were used in the lab"
     )
     @m.it("Continues with no error")
