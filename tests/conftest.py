@@ -24,7 +24,6 @@
 # package without needing to import them (pytest will automatically discover
 # them)."
 
-import logging
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path, PurePath
@@ -58,8 +57,6 @@ from helpers import (
 from npg_irods import db
 from npg_irods.metadata.common import DataFile
 from npg_irods.metadata.lims import Sample, Study, TrackedSample, TrackedStudy
-
-logging.basicConfig(level=logging.ERROR)
 
 log_processors = [
     # If log level is too low, abort pipeline and throw away log entry.
