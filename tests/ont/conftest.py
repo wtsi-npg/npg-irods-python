@@ -17,7 +17,8 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-from pathlib import PurePath
+import re
+from pathlib import Path, PurePath
 from typing import Any, Generator
 
 import pytest
@@ -33,7 +34,9 @@ from helpers import (
     LATEST,
     consume,
 )
-from npg_irods.metadata import ont
+from npg_irods.metadata.ont import Instrument
+
+from npg_irods.ont import ont_tag_identifier
 
 # Counts of test fixture experiments
 NUM_SIMPLE_EXPTS = 5
@@ -42,11 +45,6 @@ NUM_INSTRUMENT_SLOTS = 5
 NUM_MULTIPLEXED_REBASECALLED_EXPTS = 1
 NUM_MULTIPLEXED_REBASECALLED_SLOTS = 1
 MAX_NUM_BARCODES_MULTIPLEXED_EXPTS = 4
-
-
-def ont_tag_identifier(tag_index: int) -> str:
-    """Return an ONT tag identifier in tag set EXP-NBD104, given a tag index."""
-    return f"NB{tag_index:02d}"
 
 
 def initialize_mlwh_ont_synthetic(
@@ -255,7 +253,8 @@ def ont_smallset_barcodes(ont_barcodes) -> list[str]:
 
 @pytest.fixture(scope="function")
 def ont_multi_study_run() -> bool:
-    """Use a single study for standard multiplexed runs by default."""
+    """A fixture flag to indicate whether an instrument run contains data from multiple
+    studies. Defults to False."""
     return False
 
 
@@ -271,7 +270,7 @@ def ont_synthetic_mlwh(
 
 
 @pytest.fixture(scope="function")
-def ont_synthetic_irods(tmp_irods_collection_path):
+def ont_synthetic_irods(test_root_dir: Path, tmp_irods_collection_path: PurePath):
     """A fixture providing a synthetic set of files and metadata based on output
     from an ONT GridION instrument, modified to represent the way simple and
     multiplexed experiments are laid out. The file contents are dummy values."""
@@ -282,7 +281,9 @@ def ont_synthetic_irods(tmp_irods_collection_path):
     # and old_rebasecalled_multiplexed_experiment_001
     expt_coll = Collection(expt_root)
     consume(
-        expt_coll.put("./tests/data/ont/synthetic", recurse=True, verify_checksum=True)
+        expt_coll.put(
+            test_root_dir / "data/ont/synthetic", recurse=True, verify_checksum=True
+        )
     )
 
     for expt in range(1, NUM_SIMPLE_EXPTS + 1):
@@ -295,10 +296,10 @@ def ont_synthetic_irods(tmp_irods_collection_path):
             coll = Collection(expt_root / expt_name / run_folder)
             coll.create(parents=True, exist_ok=True)
             meta = [
-                AVU(ont.Instrument.EXPERIMENT_NAME, expt_name),
-                AVU(ont.Instrument.INSTRUMENT_SLOT, f"{slot}"),
-                AVU(ont.Instrument.SAMPLE_ID, sample_id),
-                AVU(ont.Instrument.FLOWCELL_ID, flowcell_id),
+                AVU(Instrument.EXPERIMENT_NAME, expt_name),
+                AVU(Instrument.INSTRUMENT_SLOT, f"{slot}"),
+                AVU(Instrument.SAMPLE_ID, sample_id),
+                AVU(Instrument.FLOWCELL_ID, flowcell_id),
             ]
             coll.add_metadata(*meta)
 
@@ -312,10 +313,10 @@ def ont_synthetic_irods(tmp_irods_collection_path):
             coll = Collection(expt_root / expt_name / run_folder)
             coll.create(parents=True, exist_ok=True)
             meta = [
-                AVU(ont.Instrument.EXPERIMENT_NAME, expt_name),
-                AVU(ont.Instrument.INSTRUMENT_SLOT, f"{slot}"),
-                AVU(ont.Instrument.SAMPLE_ID, sample_id),
-                AVU(ont.Instrument.FLOWCELL_ID, flowcell_id),
+                AVU(Instrument.EXPERIMENT_NAME, expt_name),
+                AVU(Instrument.INSTRUMENT_SLOT, f"{slot}"),
+                AVU(Instrument.SAMPLE_ID, sample_id),
+                AVU(Instrument.FLOWCELL_ID, flowcell_id),
             ]
             coll.add_metadata(*meta)
 
@@ -339,10 +340,10 @@ def ont_synthetic_irods(tmp_irods_collection_path):
             coll = Collection(path)
             coll.create(parents=True, exist_ok=True)
             meta = [
-                AVU(ont.Instrument.EXPERIMENT_NAME, expt_name),
-                AVU(ont.Instrument.SAMPLE_ID, sample_id),
-                AVU(ont.Instrument.INSTRUMENT_SLOT, f"{slot}"),
-                AVU(ont.Instrument.FLOWCELL_ID, flowcell_id),
+                AVU(Instrument.EXPERIMENT_NAME, expt_name),
+                AVU(Instrument.SAMPLE_ID, sample_id),
+                AVU(Instrument.INSTRUMENT_SLOT, f"{slot}"),
+                AVU(Instrument.FLOWCELL_ID, flowcell_id),
             ]
             coll.add_metadata(*meta)
 
@@ -366,9 +367,9 @@ def ont_synthetic_irods(tmp_irods_collection_path):
             coll = Collection(path)
             coll.create(parents=True, exist_ok=True)
             meta = [
-                AVU(ont.Instrument.EXPERIMENT_NAME, expt_name),
-                AVU(ont.Instrument.INSTRUMENT_SLOT, f"{slot}"),
-                AVU(ont.Instrument.SAMPLE_ID, sample_id),
+                AVU(Instrument.EXPERIMENT_NAME, expt_name),
+                AVU(Instrument.INSTRUMENT_SLOT, f"{slot}"),
+                AVU(Instrument.SAMPLE_ID, sample_id),
             ]
             coll.add_metadata(*meta)
 
@@ -379,36 +380,52 @@ def ont_synthetic_irods(tmp_irods_collection_path):
 
 
 @pytest.fixture(scope="function")
-def ont_simple_experiment_001_slot_1(tmp_irods_collection_path):
+def ont_simple_experiment_001_slot_1(
+    test_root_dir: Path, tmp_irods_collection_path: PurePath
+):
     """A reduced fixture containing only simple_experiment_001 slot 1."""
     expt_root = tmp_irods_collection_path / "synthetic"
-    expt_coll = Collection(expt_root)
+    root_coll = Collection(expt_root)
     expt_name = "simple_experiment_001"
+
+    expt_coll = Collection(expt_root / expt_name)
     flowcell_id = "flowcell011"
     sample_id = "simple_sample_001"
     run_folder = "20190904_1514_G100000_flowcell011_69126024"
 
-    coll = Collection(expt_root / expt_name / run_folder)
-    coll.create(parents=True, exist_ok=True)
-    coll.add_metadata(
-        AVU(ont.Instrument.EXPERIMENT_NAME, expt_name),
-        AVU(ont.Instrument.INSTRUMENT_SLOT, "1"),
-        AVU(ont.Instrument.SAMPLE_ID, sample_id),
-        AVU(ont.Instrument.FLOWCELL_ID, flowcell_id),
+    root_coll.create(parents=True, exist_ok=True)
+    consume(
+        expt_coll.put(
+            test_root_dir / "data/ont/synthetic/simple_experiment_001",
+            recurse=True,
+            verify_checksum=True,
+        )
+    )
+
+    run_coll = Collection(expt_root / expt_name / run_folder)
+    run_coll.create(parents=True, exist_ok=True)
+    run_coll.add_metadata(
+        AVU(Instrument.EXPERIMENT_NAME, expt_name),
+        AVU(Instrument.INSTRUMENT_SLOT, "1"),
+        AVU(Instrument.SAMPLE_ID, sample_id),
+        AVU(Instrument.FLOWCELL_ID, flowcell_id),
     )
 
     try:
-        yield expt_root
+        yield run_coll
     finally:
-        expt_coll.remove(recurse=True)
+        root_coll.remove(recurse=True)
 
 
 @pytest.fixture(scope="function")
-def ont_multiplexed_experiment_001_slot_1(tmp_irods_collection_path):
-    """Upload multiplexed_experiment_001 slot 1 for either study assignment."""
+def ont_multiplexed_experiment_001_slot_1(
+    test_root_dir: Path, tmp_irods_collection_path: PurePath
+):
+    """Upload multiplexed_experiment_001 slot 1 with run and barcode metadata."""
     expt_root = tmp_irods_collection_path / "synthetic"
     root_coll = Collection(expt_root)
     expt_name = "multiplexed_experiment_001"
+
     expt_coll = Collection(expt_root / expt_name)
     flowcell_id = "flowcell101"
     sample_id = "multi_rb_sample_001"
@@ -417,21 +434,29 @@ def ont_multiplexed_experiment_001_slot_1(tmp_irods_collection_path):
     root_coll.create(parents=True, exist_ok=True)
     consume(
         expt_coll.put(
-            "./tests/data/ont/synthetic/multiplexed_experiment_001",
+            test_root_dir / "data/ont/synthetic/multiplexed_experiment_001",
             recurse=True,
             verify_checksum=True,
         )
     )
 
-    coll = Collection(expt_root / expt_name / run_folder)
-    coll.add_metadata(
-        AVU(ont.Instrument.EXPERIMENT_NAME, expt_name),
-        AVU(ont.Instrument.INSTRUMENT_SLOT, "1"),
-        AVU(ont.Instrument.SAMPLE_ID, sample_id),
-        AVU(ont.Instrument.FLOWCELL_ID, flowcell_id),
+    run_coll = Collection(expt_root / expt_name / run_folder)
+    run_metadata = (
+        AVU(Instrument.EXPERIMENT_NAME, expt_name),
+        AVU(Instrument.INSTRUMENT_SLOT, "1"),
+        AVU(Instrument.FLOWCELL_ID, flowcell_id),
     )
 
     try:
-        yield expt_root
+        run_coll.add_metadata(*run_metadata, AVU(Instrument.SAMPLE_ID, sample_id))
+        for item in run_coll.contents(recurse=True):
+            if isinstance(item, Collection) and re.fullmatch(
+                r"barcode[0-9]{2}", item.path.name
+            ):
+                barcode_sample_id = f"{sample_id}_{item.path.name}"
+                item.add_metadata(
+                    *run_metadata, AVU(Instrument.SAMPLE_ID, barcode_sample_id)
+                )
+        yield run_coll
     finally:
         root_coll.remove(recurse=True)

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 #
-# Copyright © 2023, 2024, 2025 Genome Research Ltd. All rights reserved.
+# Copyright © 2023, 2024, 2025, 2026 Genome Research Ltd. All rights
+# reserved.
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -15,7 +16,6 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-# @author Keith James <kdj@sanger.ac.uk>
 
 """API common to all analysis instruments and processes."""
 
@@ -340,10 +340,7 @@ def update_metadata(item: Collection | DataObject, avus: list[AVU]) -> bool:
     log.info("Updating metadata", path=item, meta=avus)
     num_removed, num_added = item.supersede_metadata(*avus, history=True)
     log.info(
-        "Updated metadata",
-        path=item,
-        num_added=num_added,
-        num_removed=num_removed,
+        "Updated metadata", path=item, num_added=num_added, num_removed=num_removed
     )
     return num_removed > 0 or num_added > 0
 
@@ -401,7 +398,8 @@ def update_permissions(
     # But do remove public access if the object has an ACL with managed access
     if any(is_managed_access(ac) for ac in acl):
         public_acl = [ac for ac in item.permissions() if is_public_access(ac)]
-        log.info("Removing public access", path=item, acl=public_acl)
+        if public_acl:
+            log.info("Removing public access", path=item, acl=public_acl)
         preserve_set.difference_update(public_acl)
 
     preserve = sorted(preserve_set)  # Ensure no duplicates, sort for reproducibility
@@ -417,10 +415,7 @@ def update_permissions(
     kwargs = {"recurse": recurse} if recurse else {}
     num_removed, num_added = item.supersede_permissions(*preserve, *acl, **kwargs)
     log.info(
-        "Updated permissions",
-        path=item,
-        num_added=num_added,
-        num_removed=num_removed,
+        "Updated permissions", path=item, num_added=num_added, num_removed=num_removed
     )
     return num_removed > 0 or num_added > 0
 
