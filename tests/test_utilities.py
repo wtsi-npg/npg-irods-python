@@ -21,10 +21,9 @@ import subprocess
 from io import StringIO
 from pathlib import Path, PurePath
 
-import pytest
 from partisan.exception import RodsError
 from partisan.irods import AC, AVU, Collection, DataObject, Permission
-from pytest import mark as m
+from pytest import mark as m, raises
 
 from helpers import set_replicate_invalid
 from npg_irods.metadata.common import ensure_common_metadata, has_trimmable_replicas
@@ -411,11 +410,11 @@ class TestCopyUtilities:
     @m.it("Raises an error")
     def test_copy_to_self(self, empty_collection_path, simple_data_object_path):
         c = Collection(empty_collection_path)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             copy(c, c)
 
         d = DataObject(simple_data_object_path)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             copy(d, d)
 
     @m.context(
@@ -465,7 +464,7 @@ class TestCopyUtilities:
         y.create()
         copy(x, y)
 
-        with pytest.raises(RodsError, match="CATALOG_ALREADY_HAS_ITEM_BY_THAT_NAME"):
+        with raises(RodsError, match="CATALOG_ALREADY_HAS_ITEM_BY_THAT_NAME"):
             copy(x, y)
 
         num_processed, num_copied = copy(x, y, exist_ok=True)
@@ -518,7 +517,7 @@ class TestCopyUtilities:
         d = DataObject(simple_data_object_path)
         copy(d, x)
 
-        with pytest.raises(RodsError, match="OVERWRITE_WITHOUT_FORCE_FLAG"):
+        with raises(RodsError, match="OVERWRITE_WITHOUT_FORCE_FLAG"):
             copy(d, x)
 
         num_processed, num_copied = copy(d, x, exist_ok=True)

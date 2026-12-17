@@ -17,16 +17,16 @@
 
 from datetime import timedelta
 
-from npgmlwarehouse.db.schema import Sample, Study
+from npgmlwarehouse.db.schema import Sample
 from pytest import mark as m
 
-from helpers import BEGIN, EARLY, LATE, LATEST
+from helpers import BEGIN, LATE, LATEST
 from npg_irods.db.mlwh import SQL_CHUNK_SIZE
 from npg_irods.db.mlwh_cache import (
     CACHE_CHUNK_SIZE,
+    MlwhChangeCache,
     SAMPLE_KEY,
     STUDY_KEY,
-    MlwhChangeCache,
 )
 
 

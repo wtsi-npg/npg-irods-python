@@ -439,6 +439,10 @@ def ensure_consent_withdrawn(item: Collection | DataObject, recurse=False) -> bo
     - The current user making these changes.
     - Any rodsadmin.
 
+    This function will unconditionally update metadata and permissions. It is the
+    caller's responsibility to use it in the correct context (usually for data that
+    have managed access).
+
     Args:
         item: The collection or data object to check.
         recurse: Apply to collection contents recursively. Defaults to False. If True
@@ -504,9 +508,8 @@ def ensure_consent_withdrawn(item: Collection | DataObject, recurse=False) -> bo
 
     if item.rods_type == Collection and recurse:
         with ThreadPoolExecutor(max_workers=item._pool.maxsize) as executor:
-            updated_perms_child = any(
-                executor.map(withdraw, item.iter_contents(recurse=True))
-            )
+            for updated in executor.map(withdraw, item.iter_contents(recurse=True)):
+                updated_perms_child |= updated
 
     return updated_meta or updated_perms_root or updated_perms_child
 

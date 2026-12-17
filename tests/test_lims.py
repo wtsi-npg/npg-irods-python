@@ -16,7 +16,6 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-
 from partisan.irods import AC, AVU, Collection, DataObject, Permission
 from pytest import mark as m
 

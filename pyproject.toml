@@ -1,7 +1,8 @@
 [project]
 name = "npg-irods-python"
 description = "NPG iRODS data management tools."
-license = { file = "LICENSE", content-type = "text/plain" }
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 readme = { file = "README.md", content-type = "text/markdown" }
 authors = [{ name = "Keith James", email = "kdj@sanger.ac.uk" },
     { name = "Michael Kubiak", email = "mk35@sanger.ac.uk" }]
@@ -40,28 +41,43 @@ homepage = "https://github.com/wtsi-npg/npg-irods-python"
 repository = "https://github.com/wtsi-npg/npg-irods-python.git"
 
 [project.scripts]
-"apply-ont-metadata" = "npg_irods.cli.apply_ont_metadata:main"
+# Integrity checks
 "check-checksums" = "npg_irods.cli.check_checksums:main"
 "check-common-metadata" = "npg_irods.cli.check_common_metadata:main"
 "check-consent-withdrawn" = "npg_irods.cli.check_consent_withdrawn:main"
 "check-replicas" = "npg_irods.cli.check_replicas:main"
-"checksum-directory" = "npg_irods.cli.checksum_directory:main"
-"copy-confirm" = "npg_irods.cli.copy_confirm:main"
-"get-xenium-output-directories" = "npg_irods.cli.get_xenium_output_directories:main"
+
+# Listing and reporting
 "get-recently-created-directories" = "npg_irods.cli.get_recently_created_directories:main"
+"get-xenium-output-directories" = "npg_irods.cli.get_xenium_output_directories:main"
 "irods-ls" = "npg_irods.cli.irods_list:main"
 "list-commands" = "npg_irods.cli.list_commands:main"
 "locate-data-objects" = "npg_irods.cli.locate_data_objects:main"
 "mlwh-change-monitor" = "npg_irods.cli.mlwh_change_monitor:main"
+"write-html-report" = "npg_irods.cli.write_html_report:main"
+
+# Publishing and updating data and metadata
+"apply-ont-metadata" = "npg_irods.cli.apply_ont_metadata:main"
+"checksum-directory" = "npg_irods.cli.checksum_directory:main"
+"copy-confirm" = "npg_irods.cli.copy_confirm:main"
 "publish-directory" = "npg_irods.cli.publish_directory:main"
 "publish-xenium-results" = "npg_irods.cli.publish_xenium_results:main"
-"repair-common-metadata" = "npg_irods.cli.repair_common_metadata:main"
 "repair-checksums" = "npg_irods.cli.repair_checksums:main"
+"repair-common-metadata" = "npg_irods.cli.repair_common_metadata:main"
 "repair-replicas" = "npg_irods.cli.repair_replicas:main"
 "safe-remove-script" = "npg_irods.cli.safe_remove_script:main"
 "update-secondary-metadata" = "npg_irods.cli.update_secondary_metadata:main"
 "withdraw-consent" = "npg_irods.cli.withdraw_consent:main"
-"write-html-report" = "npg_irods.cli.write_html_report:main"
+
+# General Porch pipeline utilities
+"list-pipeline-tasks" = "npg_polite.cli.admin:list_pipeline_tasks_cli"
+"new-pipeline-token" = "npg_polite.cli.admin:new_pipeline_token_cli"
+"register-pipeline" = "npg_polite.cli.admin:register_pipeline_cli"
+"update-pipeline-tasks" = "npg_polite.cli.admin:update_pipeline_tasks_cli"
+
+# Porch interval shell command tasks
+"add-interval-tasks" = "npg_polite.cli.interval:add_interval_tasks_cli"
+"run-interval-task" = "npg_polite.cli.interval:run_interval_task_cli"
 
 [build-system]
 requires = ["setuptools>=41", "wheel", "setuptools-git-versioning>=3.0,<4"]

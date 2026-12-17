@@ -20,6 +20,7 @@ from pathlib import PurePath
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pytest import raises
 
 from helpers import is_inheritance_enabled, ADMIN_AC, PUBLIC_AC, STUDY_AC, UNMANAGED_AC
 from npg_irods.cli import publish_directory
@@ -208,7 +209,7 @@ class TestPublishDirectory:
         dest = empty_collection_path
 
         # Act
-        with pytest.raises(SystemExit):
+        with raises(SystemExit):
             self._main(
                 [
                     str(run_dir),
@@ -247,7 +248,7 @@ class TestPublishDirectory:
         dest = empty_collection_path
 
         # Act
-        with pytest.raises(SystemExit):
+        with raises(SystemExit):
             self._main(
                 [
                     str(run_dir),

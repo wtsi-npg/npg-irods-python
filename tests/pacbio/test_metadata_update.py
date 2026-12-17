@@ -15,13 +15,11 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-# @author Keith James <kdj@sanger.ac.uk>
 
 from pathlib import PurePath
 
-import pytest
 from partisan.irods import AC, AVU, DataObject, Permission
-from pytest import mark as m
+from pytest import mark as m, raises
 
 from helpers import history_in_meta
 from npg_irods.metadata.common import SeqConcept, SeqSubset
@@ -51,7 +49,7 @@ class TestPacBioComponent:
     @m.context("When there are multiple AVUs with the same key")
     @m.it("Raises an error")
     def test_make_component_from_avus_duplicate_keys(self):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             Component.from_avus(
                 AVU(Instrument.RUN_NAME, "run1"),
                 AVU(Instrument.RUN_NAME, "run2"),
@@ -61,7 +59,7 @@ class TestPacBioComponent:
     @m.context("When the run AVU is missing")
     @m.it("Raises an error")
     def test_make_component_from_avus_missing_run(self):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             Component.from_avus(
                 AVU(Instrument.WELL_LABEL, "A01"),
                 AVU(Instrument.TAG_SEQUENCE, "tag1"),
@@ -73,7 +71,7 @@ class TestPacBioComponent:
     @m.context("When the well label AVU is missing")
     @m.it("Raises an error")
     def test_make_component_from_avus_missing_well(self):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             Component.from_avus(
                 AVU(Instrument.RUN_NAME, "run1"),
                 AVU(Instrument.TAG_SEQUENCE, "tag1"),

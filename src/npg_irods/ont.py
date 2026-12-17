@@ -16,7 +16,6 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-# @author Keith James <kdj@sanger.ac.uk>
 
 """ONT-specific business logic API."""
 
@@ -31,7 +30,7 @@ from typing import Any, Generator, Iterable, Optional, Type
 from npgmlwarehouse.db.schema import OseqFlowcell, Sample, Study
 from partisan.exception import RodsError
 from partisan.icommands import iquest
-from partisan.irods import AVU, Collection, DataObject, query_metadata
+from partisan.irods import AC, AVU, Collection, DataObject
 from sqlalchemy import asc, distinct, or_
 from sqlalchemy.orm import Session
 from structlog import get_logger
@@ -46,6 +45,7 @@ from npg_irods.metadata.lims import (
     make_public_read_acl,
     make_sample_acl,
     make_sample_metadata,
+    make_study_acl,
     make_study_metadata,
 )
 from npg_irods.metadata.ont import Instrument
@@ -199,9 +199,10 @@ def annotate_results_collection(
         log.warn("Collection does not exist", path=coll, comp=c)
         return False
 
-    # A single fc record (for non-multiplexed data)
-    if len(flowcells) == 1:
+    if not is_multiplexed(flowcells):
         log.info("Found non-multiplexed", comp=c)
+        # Non-multiplexed is the simpler case where we can give all files the same
+        # permission because there can only be one owner of each file.
         try:
             # Secondary metadata. Updating this here is an optimisation to reduce
             # turn-around-time. If we don't update, we just have to wait for a
@@ -216,14 +217,19 @@ def annotate_results_collection(
     log.info("Found multiplexed", comp=c)
     num_errors = 0
 
-    # Since the run report files are outside the 'root' collection for
-    # multiplexed runs, their permissions must be set explicitly
-    num_errors += _set_public_read_perms(coll)
-
+    # Multiplexed is more complex because de-multiplexed files will have a single owner,
+    # while files whose scope is the entire run, including raw data and reports, may
+    # have a single owner but could have conflicting owners. In the case of conflicting
+    # owners we do not give read permissions, except where the file contents are not
+    # sensitive.
+    #
+    # First handle the de-multiplexed files:
+    #
     # This expects the barcode directory naming style created by current ONT's
     # Guppy de-multiplexer which creates several subdirectories e.g. "fast5_pass",
     # "fast_fail". Each of these subdirectories contains another directory for each
     # barcode, plus miscellaneous directories such as "mixed" and "unclassified".
+    barcode_colls = set()
 
     for fc in flowcells:
         try:
@@ -238,6 +244,7 @@ def annotate_results_collection(
                     study=fc.study,
                 )
 
+                barcode_colls.add(bcoll)
                 # Primary metadata. We are adding the full tag identifier to enable ML
                 # warehouse lookup given just an iRODS path as a starting point. The tag
                 # identifier to tag index transformation loses information (the tag
@@ -252,10 +259,22 @@ def annotate_results_collection(
                 # turn-around-time. If we don't update, we just have to wait for a
                 # cron job to call `ensure_secondary_metadata_updated`.
                 _do_secondary_metadata_and_perms_update(bcoll, [fc])
-
         except RodsError as e:
             log.error(e.message, code=e.code)
             num_errors += 1
+
+    zone = infer_zone(path)
+    studies = {fc.study for fc in flowcells}
+    if len(studies) == 1:
+        managed_acl = make_study_acl(studies.pop(), zone=zone)
+    else:
+        managed_acl = []
+
+    # Now handle all collections from the root down, omitting the barcode collections
+    # we've already addressed
+    for item in [coll, *coll.contents(recurse=True)]:
+        if isinstance(item, Collection) and item not in barcode_colls:
+            num_errors += _set_managed_or_public_access(item, managed_acl)
 
     return num_errors == 0
 
@@ -286,8 +305,8 @@ def ensure_secondary_metadata_updated(
     return annotate_results_collection(item, component, mlwh_session=mlwh_session)
 
 
-def requires_managed_access(obj: DataObject) -> bool:
-    """Return True if the given data object requires managed access control.
+def requires_managed_access(item: Collection | DataObject) -> bool:
+    """Return True if the given iRODS path requires managed access control.
 
     Data objects containing primary sequence or genotype data should be managed.
     For ONT that means fast5, pod5, fastq, bed and bam files. Sequencing summary
@@ -295,30 +314,38 @@ def requires_managed_access(obj: DataObject) -> bool:
 
     The main cases for unmanaged access are report files, final summary files and sample
     sheets.
+
+    We run iRODS with permissive access controls, so permissions on collections have
+    no effect. However, this function will always return True for a collection so that
+    if we do enable strict access controls, the default will prevent reading.
     """
-    p = PurePath(obj)
+    if isinstance(item, DataObject):
+        p = PurePath(item.path, item.name)
 
-    suffixes = [suffix.casefold() for suffix in p.suffixes]
-    managed = [".bam", ".bed", ".fast5", ".fastq", ".pod5"]
+        suffixes = [suffix.casefold() for suffix in p.suffixes]
+        managed = [".bam", ".bed", ".fast5", ".fastq", ".pod5"]
 
-    if any(suffix in managed for suffix in suffixes):
-        return True
+        if p.name.startswith("sequencing_summary") and ".txt" in p.suffixes:
+            return True
 
-    known_safe = [
-        "barcode_alignment_",
-        "final_summary_",
-        "output_hash_",
-        "pore_",
-        "report_",
-        "sample_sheet_",
-        "temperature_",
-        "throughput_",
-    ]
+        if any(suffix in managed for suffix in suffixes):
+            return True
 
-    name = p.name.casefold()
-    for prefix in known_safe:
-        if name.startswith(prefix):
-            return False
+        known_safe = [
+            "barcode_alignment_",
+            "final_summary_",
+            "output_hash_",
+            "pore_",
+            "report_",
+            "sample_sheet_",
+            "temperature_",
+            "throughput_",
+        ]
+
+        name = p.name.casefold()
+        for prefix in known_safe:
+            if name.startswith(prefix):
+                return False
 
     return True
 
@@ -495,6 +522,26 @@ def find_run_collections(
     return [Collection(p) for p in paths]
 
 
+def ont_tag_identifier(tag_index: int) -> str:
+    """Return an ONT tag identifier in tag set EXP-NBD104, given a tag index."""
+    return f"NB{tag_index:02d}"
+
+
+def is_multiplexed(flowcells: list[type[OseqFlowcell]]) -> bool:
+    """Return true if the flowcells represent a multiplexed run.
+
+    Args:
+        flowcells: Flowcell records to consider.
+
+    Returns:
+        True if the run is multiplexed.
+    """
+    if not flowcells:
+        raise ValueError("Cannot determine multiplexing from an empty flowcell list")
+
+    return len(flowcells) > 1
+
+
 def tag_index_from_id(tag_identifier: str) -> int:
     """Return the barcode tag index given a barcode tag identifier."""
     match = TAG_IDENTIFIER_REGEX.search(tag_identifier)
@@ -543,7 +590,7 @@ def barcode_collections(coll: Collection, *tag_identifier) -> list[Collection]:
         <coll>/pass/barcode02
         ...
 
-    ...or for old rebasecalled runs (up until June 2024):
+    ...or for old re-basecalled runs (up until June 2024):
 
         <coll>/barcode01
         ...
@@ -645,57 +692,86 @@ def _do_secondary_metadata_and_perms_update(
         True if changes were made.
     """
     zone = infer_zone(item)
+    is_collection = isinstance(item, Collection)
+
+    meta_update = cons_update = perm_update = False
 
     if managed_access := requires_managed_access(item):
         log.debug("Requires managed access", path=item)
     else:
         log.debug("Does not require managed access", path=item)
 
+    if consent_withdrawn := has_consent_withdrawn_metadata(item):
+        log.info("Consent withdrawn", path=item)
+        cons_update |= ensure_consent_withdrawn(item, recurse=is_collection)
+
     metadata = []
+    acl = []
     for fc in flowcells:
         metadata.extend(make_sample_metadata(fc.sample))
         metadata.extend(make_study_metadata(fc.study))
-    meta_update = update_metadata(item, metadata)
 
-    acl = []
-    for fc in flowcells:
         if managed_access:
             acl.extend(make_sample_acl(fc.sample, fc.study, zone=zone))
         else:
             acl.extend(make_public_read_acl(zone=zone))
 
-    recurse = item.rods_type == Collection
-    cons_update = perm_update = False
+    meta_update |= update_metadata(item, metadata)
 
-    if has_consent_withdrawn_metadata(item):
-        log.info("Consent withdrawn", path=item)
-        cons_update = ensure_consent_withdrawn(item, recurse=recurse)
-    else:
-        perm_update = update_permissions(item, acl, recurse=recurse)
+    item_acl = [] if consent_withdrawn else acl
+    perm_update |= update_permissions(item, item_acl)
+
+    if is_collection:
+        for it in item.iter_contents(recurse=True):
+            if isinstance(it, DataObject):
+                obj_acl = [] if has_consent_withdrawn_metadata(it) else acl
+                perm_update |= update_permissions(it, obj_acl)
 
     return any([meta_update, cons_update, perm_update])
 
 
-def _set_public_read_perms(coll: Collection) -> int:
-    """Set the permissions of any unmanaged files in the collection to public:read.
+def _set_managed_or_public_access(coll: Collection, managed_acl: list[AC]) -> int:
+    """Set the permissions of any run-scoped files.
 
-    Args:
-        coll: A collection containing report data objects.
+    Run-scoped files are those whose contents refer to the entire run, regardless of
+    multiplexing. E.g. POD5 raw data and report files.
 
-    Returns:
-        The number of errors encountered.
+    This function sets the managed ACL on all data objects that require managed access,
+    even if that ACL is empty and would therefore deny access.  On other data objects
+    it sets the most restrictive permission available that allows customers to read
+    non-sensitive run reports. For single-study runs this is the managed ACL, while
+    for multi-study runs this is public:read. It is up to the caller to pass the
+    appropriate ACL for these cases.
+
+      Args:
+          coll: A collection directly containing data objects to be managed.
+
+      Returns:
+          The number of errors encountered.
     """
     num_errors = 0
+    public_acl = make_public_read_acl()
 
-    for obj in coll.contents():
-        if not requires_managed_access(obj):
-            try:
-                if obj.exists():
-                    log.info("Updating permissions", path=obj)
-                    update_permissions(obj, make_public_read_acl())
+    for item in coll.contents():
+        try:
+            if not item.exists():
+                log.warn("File missing", path=item)
+                continue
+
+            if has_consent_withdrawn_metadata(item):
+                log.info("Consent withdrawn", path=item)
+                ensure_consent_withdrawn(item)
+                continue
+
+            if isinstance(item, DataObject):
+                if requires_managed_access(item):
+                    # We must use the managed ACL where required, even if it is empty
+                    update_permissions(item, managed_acl)
                 else:
-                    log.warn("File missing", path=obj)
-            except RodsError as e:
-                log.error(e.message, code=e.code)
-                num_errors += 1
+                    # We used the managed ACL if provided, but fall back to public:read
+                    update_permissions(item, managed_acl or public_acl)
+        except RodsError as e:
+            log.error(e.message, code=e.code)
+            num_errors += 1
+
     return num_errors

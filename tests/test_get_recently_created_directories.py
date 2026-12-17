@@ -15,17 +15,14 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-from datetime import datetime, UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from io import StringIO
 from os import PathLike
-
 from pathlib import Path
 from typing import AnyStr
+from unittest.mock import Mock, patch
 
-from unittest.mock import patch, Mock
-
-from pytest import LogCaptureFixture, CaptureFixture
-from pytest import mark as m
+from pytest import LogCaptureFixture, mark as m
 
 from npg_irods.cli import get_recently_created_directories
 

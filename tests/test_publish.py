@@ -15,25 +15,24 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
-import os
+
 import shutil
-from pathlib import Path, PurePath
 from os import getcwd
 from os.path import relpath
-from unittest.mock import patch, Mock
+from pathlib import Path, PurePath
+from unittest.mock import Mock, patch
 
-import pytest
-from partisan.irods import AC, AVU, Collection, Permission, DataObject, Baton
-from pytest import mark as m, MonkeyPatch
+from partisan.irods import AC, AVU, Baton, Collection, DataObject, Permission
+from pytest import MonkeyPatch, mark as m, param, raises
 
 from helpers import (
-    history_in_meta,
-    is_inheritance_enabled,
-    PUBLIC_AC,
     ADMIN_AC,
+    PUBLIC_AC,
+    STUDY2_AC,
     STUDY_AC,
     UNMANAGED_AC,
-    STUDY2_AC,
+    history_in_meta,
+    is_inheritance_enabled,
 )
 from npg_irods.exception import PublishingError
 from npg_irods.metadata.common import DataFile
@@ -57,7 +56,7 @@ class TestPublish:
     @m.context("and error handling is not enabled")
     @m.it("Raises a PublishingError")
     def test_publish_non_existent_dir_err(self, tmpdir, empty_collection_path):
-        with pytest.raises(PublishingError, match="Error while publishing") as exc_info:
+        with raises(PublishingError, match="Error while publishing") as exc_info:
             publish_directory(
                 tmpdir / "no_such_dir", empty_collection_path, handle_exceptions=False
             )
@@ -104,18 +103,16 @@ class TestPublish:
     @m.parametrize(
         "force, fill",
         [
-            pytest.param(True, False, id="force"),
-            pytest.param(False, True, id="fill"),
-            pytest.param(False, False, id="neither"),
+            param(True, False, id="force"),
+            param(False, True, id="fill"),
+            param(False, False, id="neither"),
         ],
     )
     @m.parametrize(
         "append_text, republished_checksum",
         [
-            pytest.param("", "cac862166e910d51dc16aa0eab7a7a7c", id="unchanged"),
-            pytest.param(
-                "##########", "6bf5c967a545ba64484da2bcfae8f80a", id="changed"
-            ),
+            param("", "cac862166e910d51dc16aa0eab7a7a7c", id="unchanged"),
+            param("##########", "6bf5c967a545ba64484da2bcfae8f80a", id="changed"),
         ],
     )
     def test_republish(
@@ -166,7 +163,7 @@ class TestPublish:
             expected_a_checksum = republished_checksum
         else:
             # Failure without force or fill
-            with pytest.raises(PublishingError, match="Error while publishing") as err:
+            with raises(PublishingError, match="Error while publishing") as err:
                 publish_directory(
                     src, dest, force=force, fill=fill, handle_exceptions=False
                 )
@@ -228,31 +225,31 @@ class TestPublish:
     @m.parametrize(
         "force, fill",
         [
-            pytest.param(True, False, id="force"),
-            pytest.param(False, True, id="fill"),
+            param(True, False, id="force"),
+            param(False, True, id="fill"),
         ],
     )
     @m.parametrize(
         "existing_managed_or_public_acl, new_managed_or_public_acl, expected_managed_or_public_acl",
         [
-            pytest.param([STUDY_AC], None, [], id="none"),
-            pytest.param([STUDY_AC, PUBLIC_AC], None, [], id="none-existing-public"),
-            pytest.param([STUDY_AC], [], [], id="empty"),
-            pytest.param([STUDY_AC, PUBLIC_AC], [], [], id="empty-existing-public"),
-            pytest.param([STUDY_AC], [PUBLIC_AC], [PUBLIC_AC], id="public"),
-            pytest.param(
+            param([STUDY_AC], None, [], id="none"),
+            param([STUDY_AC, PUBLIC_AC], None, [], id="none-existing-public"),
+            param([STUDY_AC], [], [], id="empty"),
+            param([STUDY_AC, PUBLIC_AC], [], [], id="empty-existing-public"),
+            param([STUDY_AC], [PUBLIC_AC], [PUBLIC_AC], id="public"),
+            param(
                 [STUDY_AC, PUBLIC_AC],
                 [PUBLIC_AC],
                 [PUBLIC_AC],
                 id="public-existing-public",
             ),
-            pytest.param(
+            param(
                 [STUDY_AC],
                 [STUDY2_AC],
                 [STUDY2_AC],
                 id="other-study",
             ),
-            pytest.param(
+            param(
                 [STUDY_AC, PUBLIC_AC],
                 [STUDY2_AC],
                 [STUDY2_AC],
@@ -329,7 +326,7 @@ class TestPublish:
         dest = empty_collection_path / "sub"
         avus = [AVU("attr1", "")]  # Empty value to trigger an error
 
-        with pytest.raises(PublishingError, match="Error while publishing") as exc_info:
+        with raises(PublishingError, match="Error while publishing") as exc_info:
             publish_directory(src, dest, avus=avus, handle_exceptions=False)
 
         assert exc_info.value.src == src
@@ -476,7 +473,7 @@ class TestPublish:
         mock_create_collection.side_effect = Exception("e1")
 
         # Act
-        with pytest.raises(PublishingError, match="Error while publishing") as exc_info:
+        with raises(PublishingError, match="Error while publishing") as exc_info:
             publish_directory(src, dest, handle_exceptions=False)
 
         # Assert
@@ -770,9 +767,9 @@ class TestPublish:
     @m.parametrize(
         "acl",
         [
-            pytest.param([STUDY_AC], id="study"),
-            pytest.param([], id="private-empty"),
-            pytest.param(None, id="private-none"),
+            param([STUDY_AC], id="study"),
+            param([], id="private-empty"),
+            param(None, id="private-none"),
         ],
     )
     def test_publish_put_failure_fail_non_public(
